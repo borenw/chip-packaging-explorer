@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Packaging Explorer — how a package connects two dies</title>
+<style>
+  :root{ --blue:#0052CC; --blue-dark:#003D99; --blue-light:#DEEBFF; --blue-lighter:#F4F8FF;
+    --text:#172B4D; --sub:#5E6C84; --border:#DFE1E6; --grey-bg:#F4F5F7; }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:#fff;color:var(--text);line-height:1.55}
+  .banner{background:linear-gradient(135deg,var(--blue),var(--blue-dark));color:#fff;padding:30px 24px 24px;text-align:center}
+  .banner h1{font-size:26px;font-weight:600;margin-bottom:6px}
+  .banner p{opacity:.9;font-size:15px}
+  .wrap{max-width:min(1100px,95vw);margin:0 auto;padding:24px 22px 70px}
+  h2{color:var(--blue-dark);font-size:20px;margin:30px 0 12px;border-bottom:2px solid var(--blue-light);padding-bottom:6px}
+  p{margin:10px 0}
+  a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+  .tabs{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 8px}
+  .tab{flex:1 1 190px;border:1px solid var(--border);border-radius:8px;background:var(--grey-bg);
+    padding:12px 14px;cursor:pointer;text-align:left;transition:.15s;font:inherit}
+  .tab b{display:block;color:var(--text);font-size:15px}
+  .tab span{font-size:12.5px;color:var(--sub)}
+  .tab.on{border-color:var(--blue);background:var(--blue-lighter);box-shadow:0 0 0 2px var(--blue-light)}
+  .figtitle{font-weight:600;font-size:15px;text-align:center;margin:16px 0 4px}
+  .figtitle .fnum{color:var(--blue)}
+  .diagram{border:1px solid var(--border);border-radius:10px;padding:10px;background:#fff}
+  .diagram svg{width:100%;height:auto;display:block}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;font-size:12.5px;margin:10px 0 2px;color:var(--sub)}
+  .legend i{width:16px;height:12px;border-radius:3px;display:inline-block;vertical-align:-2px;margin-right:5px;border:1px solid #333}
+  .card{background:var(--grey-bg);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-top:16px}
+  .card h3{font-size:17px;margin-bottom:6px}
+  .card .lead{font-size:14.5px;color:var(--text)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin-top:12px;font-size:14px}
+  .kv .k{color:var(--sub);font-weight:600;white-space:nowrap}
+  .pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 9px;border-radius:11px;background:var(--blue-light);color:var(--blue)}
+  table{width:100%;border-collapse:collapse;border:1px solid var(--border);margin:10px 0;font-size:13.5px}
+  th,td{border-bottom:1px solid var(--border);padding:8px 11px;text-align:left;vertical-align:top}
+  th{background:var(--blue-light);font-size:12.5px}
+  tr:hover td{background:var(--blue-lighter)}
+  code{background:#eef1f5;padding:1px 5px;border-radius:4px;font-size:13px}
+  footer{margin-top:46px;text-align:center;color:var(--sub);font-size:13px;border-top:1px solid var(--border);padding-top:18px}
+</style>
+</head>
+<body>
+<div class="banner">
+  <h1>📦 Advanced Packaging Explorer</h1>
+  <p>How does a package wire two chiplets together? Pick an example and see the cross-section.</p>
+</div>
+
+<div class="wrap">
+  <p>Modern SoCs are split into <strong>chiplets</strong> that must be re-connected inside the package. The choice of interconnect — plain organic substrate, a silicon interposer, an embedded bridge — sets the achievable <strong>die-to-die pitch, bandwidth density, and cost</strong>. Select an example:</p>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="figtitle"><span class="fnum">Figure 1</span> · <span id="fig-title">Cross-section</span></div>
+  <div class="diagram"><div id="svg"></div></div>
+  <div class="legend">
+    <span><i style="background:#2f3d6b"></i>silicon die</span>
+    <span><i style="background:#9aa3b2"></i>Si interposer / bridge</span>
+    <span><i style="background:#c68a52"></i>organic substrate</span>
+    <span><i style="background:#3a7d44"></i>PCB</span>
+    <span><i style="background:#e0a050;border-radius:50%"></i>µbump (fine)</span>
+    <span><i style="background:#c0632a;border-radius:50%"></i>C4 bump</span>
+    <span><i style="background:#d0703a;border-radius:50%"></i>BGA ball</span>
+    <span><i style="background:#d4af37"></i>LGA land</span>
+  </div>
+
+  <div class="card" id="info"></div>
+
+  <h2>Side-by-side comparison</h2>
+  <div style="overflow-x:auto">
+  <table>
+    <tr><th>Package</th><th>Die-to-die medium</th><th>Interconnect pitch</th><th>Needs silicon?</th><th>Rel. cost</th><th>Die-to-die BW density</th><th>Real-world example</th></tr>
+    <tr><td><b>MCM</b> (organic)</td><td>package-substrate traces</td><td>coarse — C4 ≈130 µm + substrate lines</td><td>no</td><td>$</td><td>low</td><td>AMD server MCMs, RF/PA modules</td></tr>
+    <tr><td><b>2.5D interposer</b></td><td>Si-interposer RDL + µbumps</td><td>fine — µbump ≈40–55 µm, RDL sub-µm</td><td>yes (large interposer + TSVs)</td><td>$$$</td><td>very high</td><td>GPU + HBM (TSMC CoWoS), Xilinx SSIT</td></tr>
+    <tr><td><b>EMIB</b> (bridge)</td><td>small Si bridge embedded in substrate</td><td>fine, but only locally at the die edge</td><td>yes (tiny bridge, no big TSVs)</td><td>$$</td><td>high (local)</td><td>Intel Sapphire Rapids, Stratix FPGAs</td></tr>
+    <tr><td><b>LGA</b> (board attach)</td><td>— not a die-to-die method —</td><td>land ≈1 mm (socket)</td><td>no</td><td>$$ (socket)</td><td>n/a</td><td>Intel LGA1700, AMD SP5 CPU sockets</td></tr>
+  </table>
+  </div>
+  <p style="font-size:13px;color:var(--sub)">Note: <b>LGA</b> is a <em>board-attach</em> style (the alternative to soldered BGA balls) — it's about how the whole package meets the motherboard, not how two dies talk. It's here because it's the other "substrate" question people ask about.</p>
+
+  <footer>
+    <strong>Page 29</strong> · <a href="https://borenw.github.io/">Bo's Engineering Curriculum</a> ·
+    <a href="https://github.com/borenw/chip-packaging-explorer">source on GitHub</a>
+    <br><span id="lastmod" style="font-size:12px"></span>
+  </footer>
+</div>
+
+<script>
+// ---------- tiny SVG helpers ----------
+const NS='http://www.w3.org/2000/svg';
+function T(x,y,s,{a='middle',sz=14,c='#172b4d',w='400'}={}){return `<text x="${x}" y="${y}" text-anchor="${a}" font-size="${sz}" fill="${c}" font-weight="${w}" font-family="-apple-system,Arial,sans-serif">${s}</text>`;}
+function R(x,y,w,h,f,{s='#333',sw=1.5,rx=0}={}){return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${f}" stroke="${s}" stroke-width="${sw}"/>`;}
+function bumps(y,x0,x1,n,r,f){let o='';for(let i=0;i<n;i++){const x=n===1?x0:x0+(x1-x0)*i/(n-1);o+=`<circle cx="${x.toFixed(1)}" cy="${y}" r="${r}" fill="${f}" stroke="#333" stroke-width="0.8"/>`;}return o;}
+const C={pcb:'#3a7d44',sub:'#c68a52',die:'#2f3d6b',intp:'#9aa3b2',bridge:'#6b7280',
+  c4:'#c0632a',ubump:'#e0a050',bga:'#d0703a',land:'#d4af37',socket:'#2b2f38',lid:'#aeb6c2'};
+function frame(inner){return `<svg viewBox="0 226 820 228" role="img">${inner}</svg>`;}
+function pcb(){return R(0,402,820,46,C.pcb)+T(775,432,'PCB',{a:'end',sz:13,c:'#fff',w:'700'});}
+function subst(){return R(40,336,740,56,C.sub);}
+function bga(){return bumps(394,95,725,9,9,C.bga)+T(60,398,'BGA',{a:'start',sz:12,c:'#8a3a15'});}
+
+// ---------- the four cross-sections (HTML figtitle carries the name) ----------
+function svgMCM(){return frame(
+  pcb()+bga()+subst()+
+  bumps(332,120,300,6,6,C.c4)+bumps(332,520,700,6,6,C.c4)+T(58,330,'C4',{a:'start',sz:12,c:'#7a4a20'})+
+  R(110,272,200,56,C.die)+T(210,305,'Die 1',{c:'#fff',w:'700',sz:16})+
+  R(510,272,200,56,C.die)+T(610,305,'Die 2',{c:'#fff',w:'700',sz:16})+
+  `<path d="M210,328 L210,362 L610,362 L610,328" fill="none" stroke="#e03131" stroke-width="2.6" stroke-dasharray="7 5"/>`+
+  T(410,382,'die → C4 → substrate traces → C4 → die   (coarse pitch, long route)',{sz:13,c:'#e03131',w:'600'})
+);}
+
+function svgInterposer(){return frame(
+  pcb()+bga()+subst()+
+  bumps(333,110,710,10,6,C.c4)+T(58,330,'C4',{a:'start',sz:12,c:'#7a4a20'})+
+  R(90,286,640,44,C.intp)+T(410,314,'silicon interposer',{sz:13,c:'#2a3340',w:'600'})+
+  `<g stroke="#42506a" stroke-width="3">`+[150,250,560,660].map(x=>`<line x1="${x}" y1="290" x2="${x}" y2="328"/>`).join('')+`</g>`+
+  T(690,302,'TSV',{a:'start',sz:11,c:'#42506a'})+
+  bumps(283,120,300,10,4.5,C.ubump)+bumps(283,470,700,14,4.5,C.ubump)+
+  R(110,234,200,52,C.die)+T(210,265,'logic die',{c:'#fff',w:'700',sz:15})+
+  R(460,234,250,52,C.die)+T(585,259,'HBM stack',{c:'#fff',w:'700',sz:15})+
+  `<g stroke="#c9d2df" stroke-width="1">`+[0,1,2].map(i=>`<line x1="460" y1="${234+13*(i+1)}" x2="710" y2="${234+13*(i+1)}"/>`).join('')+`</g>`+
+  T(385,271,'fine µbumps',{sz:12,c:'#e03131',w:'600'})
+);}
+
+function svgEMIB(){return frame(
+  pcb()+bga()+subst()+
+  R(345,330,130,22,C.bridge)+T(410,372,'embedded Si bridge',{sz:12,c:'#fff',w:'600'})+
+  bumps(332,110,300,6,6,C.c4)+bumps(332,520,710,6,6,C.c4)+T(58,330,'C4',{a:'start',sz:12,c:'#7a4a20'})+
+  bumps(328,362,458,7,4,C.ubump)+
+  R(120,272,225,56,C.die)+T(232,305,'Die 1',{c:'#fff',w:'700',sz:16})+
+  R(475,272,225,56,C.die)+T(588,305,'Die 2',{c:'#fff',w:'700',sz:16})+
+  `<path d="M345,328 C385,314 435,314 475,328" fill="none" stroke="#e03131" stroke-width="2.4"/>`+
+  T(410,301,'fine µbumps, local',{sz:12,c:'#e03131',w:'600'})
+);}
+
+function svgLGA(){return frame(
+  R(0,402,820,46,C.socket)+T(772,432,'socket',{a:'end',sz:12,c:'#fff',w:'700'})+
+  `<g>`+[...Array(13)].map((_,i)=>{const x=110+i*50;return R(x-16,392,32,8,C.land,{s:'#8a6d10',sw:1})+`<line x1="${x}" y1="402" x2="${x}" y2="410" stroke="#c9a800" stroke-width="3"/>`;}).join('')+`</g>`+
+  T(58,389,'lands',{a:'start',sz:12,c:'#8a6d10',w:'600'})+
+  subst()+
+  bumps(332,300,520,8,6,C.c4)+T(58,330,'C4',{a:'start',sz:12,c:'#7a4a20'})+
+  R(300,272,220,56,C.die)+T(410,305,'flip-chip die',{c:'#fff',w:'700',sz:15})+
+  R(275,252,270,18,C.lid)+T(410,265,'lid / heat-spreader',{sz:12,c:'#333'})+
+  `<path d="M300,328 L300,360 L110,360 L110,392" fill="none" stroke="#e03131" stroke-width="2" stroke-dasharray="6 4"/>`+
+  T(430,383,'no balls — lands press into socket (removable)',{sz:12.5,c:'#e03131',w:'600'})
+);}
+
+// ---------- content ----------
+const EX={
+  mcm:{tab:['MCM on organic substrate','2 dies on a laminate substrate'],
+    title:'MCM — Multi-Chip Module on an organic substrate', svg:svgMCM, pill:'lowest cost',
+    lead:'Two (or more) flip-chip dies sit side-by-side on the same organic (laminate) package substrate. Die-to-die signals go down through the C4 bumps into the substrate build-up layers, across, and back up into the other die.',
+    kv:{'Die-to-die path':'die → C4 bump → substrate copper traces → C4 → die','Pitch / density':'coarse — C4 pitch ≈130 µm; substrate lines set the (limited) die-to-die bandwidth','Why use it':'cheapest and most mature; no silicon interposer, standard substrate flow','Trade-off':'long routes = more RC/inductance, so limited high-bandwidth die-to-die (fine for power, control, moderate IO)','Real-world':'early AMD MCMs, server multi-die, RF/PA front-end modules'}},
+  interposer:{tab:['2.5D silicon interposer','dies on a Si interposer (CoWoS)'],
+    title:'2.5D — dies on a passive silicon interposer', svg:svgInterposer, pill:'highest bandwidth',
+    lead:'The dies sit on a passive silicon interposer whose top carries sub-micron redistribution (RDL). Fine-pitch microbumps join die-to-interposer; through-silicon vias (TSVs) drop power and off-package IO down to the substrate.',
+    kv:{'Die-to-die path':'die → µbump → silicon-interposer RDL → µbump → die (all fine pitch)','Pitch / density':'µbump ≈40–55 µm (→ <25 µm, then hybrid bond); RDL sub-µm → huge wire count','Why use it':'enables HBM’s 1024-bit bus and tight logic-to-logic — bandwidth density an organic substrate can’t reach','Trade-off':'expensive: a large silicon interposer with TSVs, limited by the stepper reticle size','Real-world':'GPU + HBM on TSMC CoWoS, Xilinx SSIT FPGAs'}},
+  emib:{tab:['EMIB (embedded bridge)','tiny Si bridge in the substrate'],
+    title:'EMIB — Embedded Multi-die Interconnect Bridge', svg:svgEMIB, pill:'bridge, not full interposer',
+    lead:'Instead of a full silicon interposer, a small silicon bridge is embedded in the top of the organic substrate, spanning only the seam between two dies. Fine-pitch microbumps over the bridge give interposer-like density exactly where two dies meet; everywhere else uses ordinary C4-to-substrate.',
+    kv:{'Die-to-die path':'die edge → µbump → embedded silicon bridge (fine RDL) → µbump → die edge','Pitch / density':'interposer-class fine pitch, but only local at the abutment','Why use it':'fine-pitch die-to-die without paying for a big interposer or large TSVs; scales to many bridges','Trade-off':'substrate must embed and planarize the silicon bridge (process complexity)','Real-world':'Intel Sapphire Rapids, Ponte Vecchio (EMIB + Foveros), Stratix 10 FPGAs'}},
+  lga:{tab:['LGA package','flat lands into a socket'],
+    title:'LGA — Land Grid Array (board attach)', svg:svgLGA, pill:'socketed / removable',
+    lead:'LGA is about how the whole package meets the motherboard, not how dies talk. The die is flip-chipped on the substrate as usual, but the package bottom has flat metal lands (no solder balls). Those lands press against spring pins in a socket, so the part is removable.',
+    kv:{'Full path':'die → C4 → substrate → bottom lands → socket spring pins → PCB','Pitch / density':'land pitch ≈1 mm (e.g. LGA1700 = 1700 lands)','Why use it':'serviceable / upgradeable CPUs; keeps the expensive board and moves the pin-wear to a cheap socket','Trade-off':'socket adds cost and a contact-reliability path; vs BGA (soldered — cheaper, lower profile, not removable)','Real-world':'Intel LGA1700 desktop, AMD SP5 (LGA6096) servers'}},
+};
+const ORDER=['mcm','interposer','emib','lga'];
+let cur='mcm';
+const tabsEl=document.getElementById('tabs');
+ORDER.forEach(k=>{const b=document.createElement('button');b.className='tab';b.dataset.k=k;
+  b.innerHTML='<b>'+EX[k].tab[0]+'</b><span>'+EX[k].tab[1]+'</span>';
+  b.onclick=()=>select(k); tabsEl.appendChild(b);});
+function select(k){cur=k; const e=EX[k];
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.k===k));
+  document.getElementById('fig-title').textContent=e.title;
+  document.getElementById('svg').innerHTML=e.svg();
+  let kv=''; for(const [key,val] of Object.entries(e.kv)) kv+='<div class="k">'+key+'</div><div>'+val+'</div>';
+  document.getElementById('info').innerHTML='<h3>'+e.title+' <span class="pill">'+e.pill+'</span></h3>'+
+    '<div class="lead">'+e.lead+'</div><div class="kv">'+kv+'</div>';
+}
+select('mcm');
+(function(){var el=document.getElementById('lastmod');var d=new Date(document.lastModified);
+  el.textContent='Last updated: '+(isNaN(d.getTime())?document.lastModified:d.toLocaleDateString());})();
+</script>
+</body>
+</html>
